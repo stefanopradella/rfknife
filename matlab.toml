@@ -1,0 +1,6 @@
+name = "rfknife"
+
+[folders]
+path = [
+    "scripts",
+]
