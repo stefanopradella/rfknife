@@ -1,0 +1,75 @@
+cmake_minimum_required(VERSION 3.20)
+
+project(rfknife LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# === External Dependencies ===
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(RTLSDR REQUIRED IMPORTED_TARGET librtlsdr)
+pkg_check_modules(PORTAUDIO REQUIRED IMPORTED_TARGET portaudio-2.0)
+
+# === SDR Library ===
+add_library(sdr_io
+    src/sdr/audio_output.cpp
+	src/sdr/cu8_file_sink.cpp
+    src/sdr/iq_file_source.cpp
+	src/sdr/rtl_sdr_source.cpp
+)
+
+target_include_directories(sdr_io
+	PRIVATE
+		${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+target_link_libraries(sdr_io
+    PRIVATE
+        PkgConfig::RTLSDR
+		PkgConfig::PORTAUDIO
+)
+
+## === FM Receiver ===
+add_library(fmdemod
+	src/fmdemod/fm_decoder.cpp
+	src/fmdemod/iq_converter.cpp
+    src/fmdemod/fm_demodulator.cpp
+    src/fmdemod/dc_blocker.cpp
+    src/fmdemod/fir_filter.cpp
+    src/fmdemod/decimator.cpp
+    src/fmdemod/de_emphasis_filter.cpp
+)
+
+target_include_directories(fmdemod
+	PRIVATE
+		${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+target_link_libraries(fmdemod
+	PRIVATE
+)
+
+# === RFKnife ===
+add_executable(rfknife
+    src/main.cpp
+	src/app/program_options.cpp
+	src/app/decoder_factory.cpp
+	src/app/run_record.cpp
+	src/app/run_play.cpp
+	src/app/run_live.cpp
+	src/app/live_stats.cpp
+)
+
+target_include_directories(rfknife
+	PUBLIC
+		${CMAKE_CURRENT_SOURCE_DIR}/include
+		${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_link_libraries(rfknife
+    PRIVATE
+    sdr_io
+    fmdemod
+    PkgConfig::RTLSDR
+	PkgConfig::PORTAUDIO
+)
