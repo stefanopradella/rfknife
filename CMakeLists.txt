@@ -73,3 +73,18 @@ target_link_libraries(rfknife
     PkgConfig::RTLSDR
 	PkgConfig::PORTAUDIO
 )
+
+
+find_package(Curses REQUIRED)
+
+target_sources(rfknife PRIVATE
+    src/app/live_ui.cpp
+)
+
+target_include_directories(rfknife PRIVATE
+    ${CURSES_INCLUDE_DIRS}
+)
+
+target_link_libraries(rfknife PRIVATE
+    ${CURSES_LIBRARIES}
+)

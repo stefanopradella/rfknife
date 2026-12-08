@@ -1,22 +1,22 @@
 #include "app/commands.hpp"
 #include "app/decoder_factory.hpp"
 #include "app/live_stats.hpp"
+#include "app/live_ui.hpp"
 
 #include "sdr/audio_output.hpp"
 #include "sdr/rtl_sdr_source.hpp"
 
 #include <atomic>
-#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <exception>
 #include <iomanip>
 #include <iostream>
 #include <memory>
 #include <mutex>
-#include <poll.h>
 #include <span>
 #include <sstream>
 #include <stdexcept>
@@ -25,7 +25,6 @@
 #include <utility>
 #include <vector>
 
-#include <unistd.h>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -56,10 +55,10 @@ class LiveSession {
     void decodeLoop();
     void audioLoop();
 
-    void commandLoop();
-    void printStats();
+    void commandLoop(LiveUI& ui);
     void requestStop();
 
+    void reportWorkerFailure();
     std::size_t readIQBlock(std::span<std::uint8_t> buffer);
     std::vector<float> decodeIQBlock(const std::span<const std::uint8_t> buffer);
 
@@ -103,8 +102,10 @@ class LiveSession {
     std::atomic<bool> m_audioFailed{false};
 
     // Performance stats
+    LiveDisplayData m_displayData;
+    std::mutex m_errorMutex;
+    std::exception_ptr m_workerError;
     LiveStats m_stats;
-    std::chrono::steady_clock::time_point m_startedAt;
 };
 
 /* LiveSession implementation*/
@@ -113,31 +114,46 @@ LiveSession::LiveSession(const ProgramOptions& options)
           options.sampleRate, static_cast<std::uint32_t>(options.frequency), options.deviceIndex),
       m_decoder(createDecoder(options)),
       m_audioFormat(m_decoder->audioFormat()),
-      m_audioOutput(m_audioFormat.sampleRate, m_audioFormat.channels) {}
+      m_audioOutput(m_audioFormat.sampleRate, m_audioFormat.channels) {
+
+    /* Fixed values, will be updated live in the future */
+    m_displayData.frequency = options.frequency;
+    m_displayData.IQSampleRate = static_cast<std::uint32_t>(options.sampleRate);
+    m_displayData.audioSampleRate = static_cast<std::uint32_t>(m_audioFormat.sampleRate);
+}
 
 /* Start threads and run acquisition and demodulation loop*/
 void LiveSession::run() {
-    std::cout << "Starting live reception..." << std::endl;
+    {
+        std::cout << "Starting live reception..." << std::endl;
 
-    std::jthread captureThread;
-    std::jthread decodeThread;
-    std::jthread audioThread;
+        std::jthread captureThread;
+        std::jthread decodeThread;
+        std::jthread audioThread;
 
-    m_startedAt = std::chrono::steady_clock::now();
 
-    try {
-        captureThread = std::jthread(&LiveSession::captureLoop, this);
-        decodeThread = std::jthread(&LiveSession::decodeLoop, this);
-        audioThread = std::jthread(&LiveSession::audioLoop, this);
+        try {
+            LiveUI ui;
 
-        std::cout << "Live reception started\n";
-        commandLoop();
-    } catch (...) {
+            captureThread = std::jthread(&LiveSession::captureLoop, this);
+            decodeThread = std::jthread(&LiveSession::decodeLoop, this);
+            audioThread = std::jthread(&LiveSession::audioLoop, this);
+
+            commandLoop(ui);
+        } catch (...) {
+            requestStop();
+            throw;
+        }
+
         requestStop();
-        throw;
     }
 
-    requestStop();
+    // All worker threads have been joined here.
+    // The ncurses terminal has also been restored.
+
+    if (m_workerError) {
+        std::rethrow_exception(m_workerError);
+    }
 }
 
 /* === Worker methods implementation === */
@@ -157,10 +173,7 @@ void LiveSession::captureLoop() {
             enqueueIQBlock(std::move(IQBlock));
         }
     } catch (const std::exception& error) {
-        std::cerr << "Capture thread: " << error.what() << '\n';
-
-        m_captureFailed = true;
-        requestStop();
+        reportWorkerFailure();
     }
 }
 
@@ -218,119 +231,43 @@ void LiveSession::audioLoop() {
             m_audioOutput.write(audio);
         }
     } catch (const std::exception& error) {
-        std::cerr << "Audio thread: " << error.what() << '\n';
-
-        m_audioFailed = true;
-        requestStop();
+        reportWorkerFailure();
     }
 }
 
 /* Main thread wasiting for user input */
-void LiveSession::commandLoop() {
-    std::cout << "Commands: s + Enter = statistics, q + Enter = quit\n";
+void LiveSession::commandLoop(LiveUI& ui) {
+    auto nextRefresh = std::chrono::steady_clock::now();
 
     while (!m_stopping.load()) {
-        pollfd input{};
-        input.fd = STDIN_FILENO;
-        input.events = POLLIN;
+        const auto now = std::chrono::steady_clock::now();
 
-        const int result = ::poll(&input, 1, inputPollTimeoutMs);
+        if (now >= nextRefresh) {
+            m_displayData.stats = m_stats.snapshot();
 
-        if (result < 0) {
-            if (errno == EINTR) {
-                continue;
+            {
+                std::lock_guard lock(m_IQMutex);
+                m_displayData.IQQueueDepth = m_IQQueue.size();
             }
 
-            throw std::runtime_error("Failed to poll terminal input");
-        }
-
-        if (result == 0) {
-            continue;
-        }
-
-        if (input.revents & (POLLERR | POLLNVAL)) {
-            throw std::runtime_error("Terminal input error");
-        }
-
-        if (input.revents & POLLIN) {
-            std::string command;
-
-            if (!std::getline(std::cin, command)) {
-                requestStop();
-                break;
+            {
+                std::lock_guard lock(m_audioMutex);
+                m_displayData.audioQueueDepth = m_audioQueue.size();
             }
 
-            if (command == "s") {
-                printStats();
-            } else if (command == "q") {
-                requestStop();
-                break;
-            } else if (!command.empty()) {
-                std::cout << "Unknown command: " << command << '\n';
-            }
-        } else if (input.revents & POLLHUP) {
+            ui.render(m_displayData);
+
+            nextRefresh = now + std::chrono::seconds(1);
+        }
+
+        const auto command = ui.readCommand();
+
+        if (command && (*command == "q" || *command == "Q" || *command == "quit")) {
             requestStop();
-            break;
         }
     }
 }
 
-void LiveSession::printStats() {
-    const LiveStatsSnapshot stats = m_stats.snapshot();
-
-    std::size_t IQQueueDepth;
-    std::size_t audioQueueDepth;
-
-    {
-        std::lock_guard lock(m_IQMutex);
-        IQQueueDepth = m_IQQueue.size();
-    }
-
-    {
-        std::lock_guard lock(m_audioMutex);
-        audioQueueDepth = m_audioQueue.size();
-    }
-
-    const double elapsed = std::chrono::duration<double>(
-        std::chrono::steady_clock::now() - m_startedAt
-    ).count();
-
-    const double meanReadMs = stats.readBlocks > 0
-        ? 1000.0 * stats.readSeconds / stats.readBlocks
-        : 0.0;
-
-    const double meanDecodeMs = stats.decodedBlocks > 0
-        ? 1000.0 * stats.decodeSeconds / stats.decodedBlocks
-        : 0.0;
-
-    const double producedAudioSeconds =
-        static_cast<double>(stats.producedAudioFrames) / m_audioFormat.sampleRate;
-
-    const double productionRatio = elapsed > 0.0
-        ? producedAudioSeconds / elapsed
-        : 0.0;
-
-    std::ostringstream report;
-    report << std::fixed << std::setprecision(2);
-
-    report << "\n========== Live statistics ==========\n"
-           << "Elapsed time             : " << elapsed << " s\n"
-           << "IQ blocks acquired       : " << stats.readBlocks << '\n'
-           << "IQ blocks decoded        : " << stats.decodedBlocks << '\n'
-           << "Mean SDR read time       : " << meanReadMs << " ms/block\n"
-           << "Mean DSP time            : " << meanDecodeMs << " ms/block\n"
-           << "Audio produced           : " << producedAudioSeconds << " s\n"
-           << "Audio production ratio   : " << productionRatio << '\n'
-           << "IQ queue depth           : " << IQQueueDepth << '/' << maxIQBlocks << '\n'
-           << "Maximum IQ queue depth   : " << stats.maxIQQueueDepth << '\n'
-           << "Audio queue depth        : " << audioQueueDepth << '/' << maxAudioBlocks << '\n'
-           << "Maximum audio queue depth: " << stats.maxAudioQueueDepth << '\n'
-           << "Dropped audio blocks     : " << stats.droppedAudioBlocks << '\n'
-           << "PortAudio underflows     : " << stats.audioUnderflows << '\n'
-           << "=====================================\n";
-
-    std::cout << report.str();
-}
 
 /* Read IQ block to the buffer and update the stats object with read time */
 std::size_t LiveSession::readIQBlock(std::span<std::uint8_t> buffer) {
@@ -435,6 +372,20 @@ void LiveSession::requestStop() {
     m_IQReady.notify_all();
     m_audioReady.notify_all();
 }
+
+
+void LiveSession::reportWorkerFailure() {
+    {
+        std::lock_guard lock(m_errorMutex);
+
+        if (!m_workerError) {
+            m_workerError = std::current_exception();
+        }
+    }
+
+    requestStop();
+}
+
 
 /* Entry point for live operation */
 void runLive(const ProgramOptions& options) {
