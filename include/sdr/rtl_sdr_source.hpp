@@ -17,6 +17,8 @@ class RtlSdrSource : public IQSource {
     ~RtlSdrSource();
 
     std::size_t read(std::span<std::uint8_t> buffer) override;
+    void setCenterFrequency(std::uint32_t frequency);
+    void resetBuffer();
 
  private:
     rtlsdr_dev_t* device_ = nullptr;

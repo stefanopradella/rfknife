@@ -58,6 +58,7 @@ add_executable(rfknife
 	src/app/run_play.cpp
 	src/app/run_live.cpp
 	src/app/live_stats.cpp
+	src/app/stderr_redirect.cpp
 )
 
 target_include_directories(rfknife

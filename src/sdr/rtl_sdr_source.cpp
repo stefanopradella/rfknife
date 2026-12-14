@@ -10,28 +10,22 @@ RtlSdrSource::RtlSdrSource(std::uint32_t sampleRate,
         throw std::runtime_error("Failed to open RTL-SDR device" + std::to_string(deviceIndex));
     }
 
-    if (rtlsdr_set_sample_rate(device_, sampleRate) < 0) {
-        rtlsdr_close(device_);
-        device_ = nullptr;
-        throw std::runtime_error("Failed to set sample rate");
-    }
+    try {
+        setCenterFrequency(centerFrequency);
 
-    if (rtlsdr_set_center_freq(device_, centerFrequency) < 0) {
-        rtlsdr_close(device_);
-        device_ = nullptr;
-        throw std::runtime_error("Failed to set center frequency");
-    }
-	
-	if (rtlsdr_set_tuner_gain_mode(device_, 0) < 0) {
-        rtlsdr_close(device_);
-        device_ = nullptr;
-        throw std::runtime_error("Failed to enable RTL-SDR automatic gain");
-    }
+        if (rtlsdr_set_sample_rate(device_, sampleRate) < 0) {
+            throw std::runtime_error("Failed to set sample rate");
+        }
 
-    if (rtlsdr_reset_buffer(device_) < 0) {
+        if (rtlsdr_set_tuner_gain_mode(device_, 0) < 0) {
+            throw std::runtime_error("Failed to enable RTL-SDR automatic gain");
+        }
+
+        resetBuffer();
+    } catch (...) {
         rtlsdr_close(device_);
         device_ = nullptr;
-        throw std::runtime_error("Failed to reset RTL-SDR buffer");
+        throw;
     }
 }
 
@@ -55,4 +49,18 @@ std::size_t RtlSdrSource::read(std::span<std::uint8_t> buffer) {
 	}
 
     return static_cast<std::size_t>(bytesRead);
+}
+
+/* Set receiver center frequency */
+void RtlSdrSource::setCenterFrequency(std::uint32_t frequency) {
+    if (rtlsdr_set_center_freq(device_, frequency) < 0) {
+        throw std::runtime_error("[RTL-SDR] Failed to set center frequency");
+    }
+}
+
+/* Reset device buffers. This should be used to avoid errors before and after changing receiver parameters */
+void RtlSdrSource::resetBuffer() {
+    if (rtlsdr_reset_buffer(device_) < 0) {
+        throw std::runtime_error("[RTL-SDR] Failed to reset buffer");
+    }
 }

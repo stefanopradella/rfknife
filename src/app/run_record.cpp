@@ -16,6 +16,10 @@ void runRecord(const ProgramOptions& options) {
     constexpr std::size_t samplesPerBlock = 16384;
     constexpr std::size_t bytesPerBlock = samplesPerBlock * bytesPerSample;
 
+    if (options.outputFilename.empty()) {
+        throw std::runtime_error("--output is required for record mode");
+    }
+
     const auto centerFrequency = static_cast<std::uint32_t>(options.frequency);
 
     const auto targetSamples =

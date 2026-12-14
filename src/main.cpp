@@ -1,54 +1,39 @@
 #include "app/commands.hpp"
-#include "app/decoder_factory.hpp"
 #include "app/program_options.hpp"
+#include "app/run_live.hpp"
+#include "app/stderr_redirect.hpp"
 
-#include "radio/radio_decoder.hpp"
-
-#include "sdr/audio_output.hpp"
-#include "sdr/cu8_file_sink.hpp"
-#include "sdr/iq_file_source.hpp"
-#include "sdr/rtl_sdr_source.hpp"
-
-#include <algorithm>
-#include <chrono>
-#include <cmath>
-#include <cstddef>
-#include <cstdint>
 #include <exception>
 #include <iostream>
-#include <limits>
-#include <memory>
-#include <span>
-#include <stdexcept>
-#include <vector>
-
-/* Required for live play*/
-
-#include <atomic>
-#include <condition_variable>
-#include <deque>
-#include <mutex>
-#include <stop_token>
-#include <thread>
-#include <utility>
+#include <string_view>
 
 int main(int argc, char* argv[]) {
     try {
-        const ProgramOptions options = parseArguments(argc, argv);
+        const std::string_view command = argc > 1 ? argv[1] : "";
+        if (command == "help" || command == "--help" || command == "-h") {
+            printHelp();
+            return 0;
+        }
 
-        switch (options.command) {
-        case Command::Live:
-            runLive(options);
+        const ProgramOptions options = argc > 1 ? parseArguments(argc, argv) : ProgramOptions{};
+        switch (options.mode) {
+        case Mode::Live: {
+            /* Redirect stderr to either /dev/null or logfile since rtlsdr and alsa are spamming the
+             * command window with warnings */
+            StderrRedirect redirect(options.logFilename);
+            LiveSession liveSession(options);
+            if (argc > 1) {
+                liveSession.start();
+            }
+            liveSession.run();
             break;
-
-        case Command::Play:
-            // process IQ file
+        }
+        case Mode::Play:
             runPlay(options);
             break;
-
-        case Command::Record:
-            // record IQ samples
+        case Mode::Record:
             runRecord(options);
+            break;
         }
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

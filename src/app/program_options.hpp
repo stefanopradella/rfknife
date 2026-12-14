@@ -1,9 +1,11 @@
 #pragma once
 
 #include <cstdint>
-#include <string> 
+#include <optional>
+#include <string>
+#include <string_view>
 
-enum class Command {
+enum class Mode {
     Live,
     Play,
     Record
@@ -15,7 +17,7 @@ enum class RadioStandard {
 };
 
 struct ProgramOptions {
-    Command command = Command::Live;
+    Mode mode = Mode::Live;
 	RadioStandard standard = RadioStandard::FM;
 
     double frequency = 0.0;
@@ -26,6 +28,11 @@ struct ProgramOptions {
 
     std::string inputFilename;
     std::string outputFilename;
+
+    bool showStats = 0;
+    std::optional<std::string> logFilename;
 };
 
+void printHelp();
 ProgramOptions parseArguments(int argc, char *argv[]);
+void applyOption(ProgramOptions& options, std::string_view name, std::string_view value);

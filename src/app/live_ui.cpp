@@ -29,6 +29,8 @@ void LiveUI::render(const LiveDisplayData& data) {
     int columns;
     getmaxyx(stdscr, rows, columns);
 
+    auto minimumRows = data.showStats ? minimumRowsFull : minimumRowsCompact;
+
     if (rows < minimumRows || columns < minimumColumns) {
         curs_set(0);
         mvaddstr(0, 0, "Terminal too small. Please resize.");
@@ -60,40 +62,50 @@ void LiveUI::render(const LiveDisplayData& data) {
     mvprintw(8, 4, "Audio rate     : %.0f kHz",
              data.audioSampleRate / 1e3);
 
-    // Performance statistics
-    const auto& stats = data.stats;
+    if (data.showStats) {// Performance statistics
+        const auto& stats = data.stats;
 
-    const double meanRead = stats.readBlocks > 0
-        ? 1000.0 * stats.readSeconds / stats.readBlocks
-        : 0.0;
+        const double meanRead = stats.readBlocks > 0
+            ? 1000.0 * stats.readSeconds / stats.readBlocks
+            : 0.0;
 
-    const double meanDecode = stats.decodedBlocks > 0
-        ? 1000.0 * stats.decodeSeconds / stats.decodedBlocks
-        : 0.0;
+        const double meanDecode = stats.decodedBlocks > 0
+            ? 1000.0 * stats.decodeSeconds / stats.decodedBlocks
+            : 0.0;
 
-    mvhline(10, 2, ACS_HLINE, columns - 4);
-    mvaddstr(11, 4, "PERFORMANCE");
+        mvhline(10, 2, ACS_HLINE, columns - 4);
+        mvaddstr(11, 4, "PERFORMANCE");
 
-    mvprintw(12, 4, "IQ blocks acquired : %llu",
-             static_cast<unsigned long long>(stats.readBlocks));
+        mvprintw(12, 4, "IQ blocks acquired : %llu",
+                static_cast<unsigned long long>(stats.readBlocks));
 
-    mvprintw(13, 4, "IQ blocks decoded  : %llu",
-             static_cast<unsigned long long>(stats.decodedBlocks));
+        mvprintw(13, 4, "IQ blocks decoded  : %llu",
+                static_cast<unsigned long long>(stats.decodedBlocks));
 
-    mvprintw(14, 4, "Mean SDR read      : %.2f ms", meanRead);
-    mvprintw(15, 4, "Mean DSP time      : %.2f ms", meanDecode);
+        mvprintw(14, 4, "Mean SDR read      : %.2f ms", meanRead);
+        mvprintw(15, 4, "Mean DSP time      : %.2f ms", meanDecode);
 
-    mvprintw(16, 4, "IQ queue           : %zu (peak %zu)",
-             data.IQQueueDepth, stats.maxIQQueueDepth);
+        mvprintw(16, 4, "IQ queue           : %zu (peak %zu)",
+                data.IQQueueDepth, stats.maxIQQueueDepth);
 
-    mvprintw(17, 4, "Audio queue        : %zu (peak %zu)",
-             data.audioQueueDepth, stats.maxAudioQueueDepth);
+        mvprintw(17, 4, "Audio queue        : %zu (peak %zu)",
+                data.audioQueueDepth, stats.maxAudioQueueDepth);
 
-    mvprintw(18, 4, "Audio underflows   : %llu",
-             static_cast<unsigned long long>(stats.audioUnderflows));
+        mvprintw(18, 4, "Audio underflows   : %llu",
+                static_cast<unsigned long long>(stats.audioUnderflows));
 
-    mvprintw(19, 4, "Dropped audio      : %llu",
-             static_cast<unsigned long long>(stats.droppedAudioBlocks));
+        mvprintw(19, 4, "Dropped audio      : %llu",
+                static_cast<unsigned long long>(stats.droppedAudioBlocks));
+    }
+
+    // Status line
+    mvhline(rows - 6, 2, ACS_HLINE, columns - 4);
+    if (data.statusMessage.has_value()) {
+        const std::string& message = *data.statusMessage;
+        mvaddstr(rows - 5, 2, message.c_str());
+    } else {
+        mvaddstr(rows - 5, 2, "");
+    }
 
     // Command line
     mvhline(rows - 4, 2, ACS_HLINE, columns - 4);
@@ -147,11 +159,6 @@ void LiveUI::renderCommandLine() {
     int rows;
     int columns;
     getmaxyx(stdscr, rows, columns);
-
-    if (rows < minimumRows || columns < minimumColumns) {
-        curs_set(0);
-        return;
-    }
 
     constexpr int promptColumn = 4;
     constexpr int textColumn = promptColumn + 2;

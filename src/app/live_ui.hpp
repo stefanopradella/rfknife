@@ -15,6 +15,9 @@ struct LiveDisplayData {
     LiveStatsSnapshot stats;
     std::size_t IQQueueDepth = 0;
     std::size_t audioQueueDepth = 0;
+
+    bool showStats = false;
+    std::optional<std::string> statusMessage;
 };
 
 class LiveUI {
@@ -32,7 +35,8 @@ class LiveUI {
  private:
     void renderCommandLine();
 
-    static constexpr int minimumRows = 25;
+    static constexpr int minimumRowsCompact = 15;
+    static constexpr int minimumRowsFull = 26;
     static constexpr int minimumColumns = 55;
     static constexpr std::size_t maxCommandLength = 256;
 
