@@ -26,51 +26,53 @@ CommandResult LiveSession::dispatchCommand(const std::optional<std::string>& com
         return {false, std::nullopt};
     }
 
-    std::istringstream input(*command);
-    std::string name;
-    if (!(input >> name)) {
-        return {false, std::nullopt};
-    }
-
-    std::string value;
-    std::string extra;
-    input >> value;
-    if (input >> extra) {
-        return {false, "Unexpected argument for " + name + ": " + extra};
-    }
-
-    if (name == "live") {
-        if (!value.empty() && value != "start" && value != "stop") {
-            return {false, "Use live start or live stop"};
-        }
-        name = value.empty() ? "start" : value;
-        value.clear();
-    }
-
-    if (value.empty()) {
-        if (name == "q" || name == "Q" || name == "quit") {
-            return {true, std::nullopt};
-        }
-        if (name == "stop") {
-            stop();
-            return {false, std::nullopt};
-        }
-        if (name == "start") {
-            if (m_isStarted) {
-                return {false, "Receiver already started, type stop before starting again"};
-            }
-            start();
-            return {false, std::nullopt};
-        }
-        return {false, "Empty argument for " + name};
-    }
-
     try {
+        std::istringstream input(*command);
+        std::string name;
+        if (!(input >> name)) {
+            return {false, std::nullopt};
+        }
+
+        std::string value;
+        std::string extra;
+        input >> value;
+        if (input >> extra) {
+            return {false, "Unexpected argument for " + name + ": " + extra};
+        }
+
+        if (name == "live") {
+            if (!value.empty() && value != "start" && value != "stop") {
+                return {false, "Use live start or live stop"};
+            }
+            name = value.empty() ? "start" : value;
+            value.clear();
+        }
+
+        if (value.empty()) {
+            if (name == "q" || name == "Q" || name == "quit") {
+                return {true, std::nullopt};
+            }
+            if (name == "stop") {
+                stop();
+                return {false, std::nullopt};
+            }
+            if (name == "start") {
+                if (m_isStarted) {
+                    return {false, "Receiver already started, type stop before starting again"};
+                }
+                start();
+                return {false, ""};
+            }
+            return {false, "Empty argument for " + name};
+        }
+
         applyOption(m_options, name, value);
+        
         if (m_isStarted && name == "frequency") {
             std::lock_guard lock(m_IQMutex);
             m_pendingFrequency = static_cast<std::uint32_t>(m_options.frequency);
         }
+
     } catch (const std::exception& error) {
         return {false, error.what()};
     }
