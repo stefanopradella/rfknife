@@ -126,6 +126,25 @@ std::optional<std::string> LiveUI::readCommand() {
         return std::nullopt;
     }
 
+    /* Handle command history with arrow keys up/down */
+    if (key == KEY_DOWN) {
+        /* Avoid deleting the current command line  if down is pressed while typing */
+        if (commandHistory.atPrompt()) {
+            return std::nullopt;
+        }
+
+        m_commandLine = commandHistory.newer();
+        renderCommandLine();
+        refresh();
+        return std::nullopt;
+    }
+    if (key == KEY_UP) {
+        m_commandLine = commandHistory.older();
+        renderCommandLine();
+        refresh();
+        return std::nullopt;
+    }
+
     if (key == '\n' || key == '\r' || key == KEY_ENTER) {
         std::string command = m_commandLine;
         m_commandLine.clear();
@@ -164,7 +183,7 @@ void LiveUI::renderCommandLine() {
     constexpr int textColumn = promptColumn + 2;
 
     const int row = rows - 2;
-    const auto available = static_cast<std::size_t>(columns - textColumn - 2);
+    const auto available = static_cast<std::size_t>(std::max(0, columns - textColumn - 2));
     const auto visible = std::min(m_commandLine.size(), available);
     const auto first = m_commandLine.size() - visible;
 

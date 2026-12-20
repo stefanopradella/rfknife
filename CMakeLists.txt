@@ -79,6 +79,7 @@ target_link_libraries(rfknife
 find_package(Curses REQUIRED)
 
 target_sources(rfknife PRIVATE
+    src/app/command_history.cpp
     src/app/live_ui.cpp
 )
 

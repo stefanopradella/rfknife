@@ -26,6 +26,8 @@ CommandResult LiveSession::dispatchCommand(const std::optional<std::string>& com
         return {false, std::nullopt};
     }
 
+    m_ui.commandHistory.push(*command);
+
     try {
         std::istringstream input(*command);
         std::string name;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/command_history.hpp"
 #include "app/live_stats.hpp"
 
 #include <cstddef>
@@ -31,6 +32,8 @@ class LiveUI {
     void render(const LiveDisplayData& data);
     std::optional<std::string> readCommand();
     int readKey();
+
+    CommandHistory commandHistory;
 
  private:
     void renderCommandLine();
