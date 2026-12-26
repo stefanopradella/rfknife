@@ -1,190 +1,20 @@
-#include "app/run_live.hpp"
-
-#include "app/decoder_factory.hpp"
+#include "app/live_session.hpp"
 
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <mutex>
 #include <optional>
-#include <sstream>
+#include <span>
 #include <stdexcept>
-#include <string>
 #include <utility>
+#include <vector>
 
-/* LiveSession implementation*/
-LiveSession::LiveSession(const ProgramOptions& options)
-    : m_options(options) {}
-
-LiveSession::~LiveSession() {
-    if (m_isStarted) {
-        stop();
-    }
-}
-
-CommandResult LiveSession::dispatchCommand(const std::optional<std::string>& command) {
-    if (!command) {
-        return {false, std::nullopt};
-    }
-
-    m_ui.commandHistory.push(*command);
-
-    try {
-        std::istringstream input(*command);
-        std::string name;
-        if (!(input >> name)) {
-            return {false, std::nullopt};
-        }
-
-        std::string value;
-        std::string extra;
-        input >> value;
-        if (input >> extra) {
-            return {false, "Unexpected argument for " + name + ": " + extra};
-        }
-
-        if (name == "live") {
-            if (!value.empty() && value != "start" && value != "stop") {
-                return {false, "Use live start or live stop"};
-            }
-            name = value.empty() ? "start" : value;
-            value.clear();
-        }
-
-        if (value.empty()) {
-            if (name == "q" || name == "Q" || name == "quit") {
-                return {true, std::nullopt};
-            }
-            if (name == "stop") {
-                stop();
-                return {false, std::nullopt};
-            }
-            if (name == "start") {
-                if (m_isStarted) {
-                    return {false, "Receiver already started, type stop before starting again"};
-                }
-                start();
-                return {false, ""};
-            }
-            return {false, "Empty argument for " + name};
-        }
-
-        applyOption(m_options, name, value);
-        
-        if (m_isStarted && name == "frequency") {
-            std::lock_guard lock(m_IQMutex);
-            m_pendingFrequency = static_cast<std::uint32_t>(m_options.frequency);
-        }
-
-    } catch (const std::exception& error) {
-        return {false, error.what()};
-    }
-    return {false, ""};
-}
-
-/* Start the SDR device and audio thread */
-void LiveSession::start() {
-    try {
-        /* Initialize live session objects */
-        m_decoder = createDecoder(m_options);
-        m_audioFormat = m_decoder->audioFormat();
-
-        m_source.emplace(
-            m_options.sampleRate,
-            static_cast<std::uint32_t>(m_options.frequency),
-            m_options.deviceIndex);
-        m_audioOutput.emplace(m_audioFormat.sampleRate, m_audioFormat.channels);
-
-        /* Start the threads */
-        m_stopping = false;
-        m_decodeThread = std::jthread(&LiveSession::decodeLoop, this);
-        m_audioThread = std::jthread(&LiveSession::audioLoop, this);
-        m_captureThread = std::jthread(&LiveSession::captureLoop, this);
-
-        m_isStarted = true;
-    } catch (...) {
-        stop();
-        throw;
-    }
-}
-
-/* Notify thread stop, wait for join and reset queue and device members */
-void LiveSession::stop() {
-    requestStop();
-
-    if (m_captureThread.joinable()) {
-        m_captureThread.join();
-    }
-    if (m_decodeThread.joinable()) {
-        m_decodeThread.join();
-    }
-    if (m_audioThread.joinable()) {
-        m_audioThread.join();
-    }
-
-    m_IQQueue.clear();
-    m_audioQueue.clear();
-    m_pendingFrequency.reset();
-    m_audioOutput.reset();
-    m_source.reset();
-    m_decoder.reset();
-
-    m_isStarted = false;
-}
-
-/* Run live command loop */
-void LiveSession::run() {
-    LiveDisplayData displayData;
-    auto nextRefresh = std::chrono::steady_clock::now();
-
-    while (true) {
-        const auto now = std::chrono::steady_clock::now();
-
-        if (now >= nextRefresh) {
-            displayData.frequency = m_options.frequency;
-            displayData.showStats = m_options.showStats;
-            displayData.IQSampleRate = m_options.sampleRate;
-            displayData.audioSampleRate = m_isStarted ? m_audioFormat.sampleRate : 0;
-
-            if (displayData.showStats) {
-                displayData.stats = m_stats.snapshot();
-                {
-                    std::lock_guard lock(m_IQMutex);
-                    displayData.IQQueueDepth = m_IQQueue.size();
-                }
-                {
-                    std::lock_guard lock(m_audioMutex);
-                    displayData.audioQueueDepth = m_audioQueue.size();
-                }
-            }
-            m_ui.render(displayData);
-
-            nextRefresh = now + std::chrono::seconds(1);
-        }
-
-        const auto commandResult = dispatchCommand(m_ui.readCommand());
-        if (commandResult.exitProgram) {
-            break;
-        }
-
-        if (commandResult.response.has_value()) {
-            displayData.statusMessage = commandResult.response;
-
-            /* Force screen refresh instead of waiting the full refresh interval */
-            nextRefresh = std::chrono::steady_clock::now();
-        }
-    }
-
-    stop();
-    if (m_workerError) {
-        std::rethrow_exception(m_workerError);
-    }
-}
-
-/* === Worker methods implementation === */
 void LiveSession::captureLoop() {
     try {
         while (!m_stopping.load()) {
-            /* Update pending requests */
+            /* Read pending requests and set internal varible if change has been requested */
             std::optional<std::uint32_t> frequency;
             {
                 std::lock_guard lock(m_IQMutex);
@@ -276,7 +106,6 @@ void LiveSession::audioLoop() {
         reportWorkerFailure();
     }
 }
-
 
 /* Read IQ block to the buffer and update the stats object with read time */
 std::size_t LiveSession::readIQBlock(std::span<std::uint8_t> buffer) {

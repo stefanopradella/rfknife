@@ -1,7 +1,6 @@
+#include "app/app_session.hpp"
 #include "app/commands.hpp"
 #include "app/program_options.hpp"
-#include "app/run_live.hpp"
-#include "app/stderr_redirect.hpp"
 
 #include <exception>
 #include <iostream>
@@ -15,24 +14,19 @@ int main(int argc, char* argv[]) {
             return 0;
         }
 
-        const ProgramOptions options = argc > 1 ? parseArguments(argc, argv) : ProgramOptions{};
+        const ProgramOptions options = argc > 1 ? parseCLIArguments(argc, argv) : ProgramOptions{};
+        AppSession session(options);
+
         switch (options.mode) {
         case Mode::Live: {
-            /* Redirect stderr to either /dev/null or logfile since rtlsdr and alsa are spamming the
-             * command window with warnings */
-            StderrRedirect redirect(options.logFilename);
-            LiveSession liveSession(options);
-            if (argc > 1) {
-                liveSession.start();
-            }
-            liveSession.run();
+            session.runLive(argc > 1);
             break;
         }
         case Mode::Play:
             runPlay(options);
             break;
         case Mode::Record:
-            runRecord(options);
+            session.recordBatch();
             break;
         }
     } catch (const std::exception& error) {

@@ -51,12 +51,15 @@ target_link_libraries(fmdemod
 
 # === RFKnife ===
 add_executable(rfknife
+	src/app/app_session.cpp
+	src/app/app_session_record.cpp
     src/main.cpp
 	src/app/program_options.cpp
 	src/app/decoder_factory.cpp
 	src/app/run_record.cpp
 	src/app/run_play.cpp
-	src/app/run_live.cpp
+	src/app/live_session.cpp
+	src/app/live_session_workers.cpp
 	src/app/live_stats.cpp
 	src/app/stderr_redirect.cpp
 )

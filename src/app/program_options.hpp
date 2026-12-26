@@ -16,6 +16,11 @@ enum class RadioStandard {
 	DAB
 };
 
+struct NameValuePair {
+    std::string_view name;
+    std::string_view value;
+};
+
 struct ProgramOptions {
     Mode mode = Mode::Live;
 	RadioStandard standard = RadioStandard::FM;
@@ -34,5 +39,5 @@ struct ProgramOptions {
 };
 
 void printHelp();
-ProgramOptions parseArguments(int argc, char *argv[]);
-void applyOption(ProgramOptions& options, std::string_view name, std::string_view value);
+ProgramOptions parseCLIArguments(int argc, char *argv[]);
+void applyOption(ProgramOptions& options, NameValuePair pair);

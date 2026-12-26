@@ -21,6 +21,9 @@
 #include <thread>
 #include <vector>
 
+/* Declare class to avoid includeing all the app_session header for jst this declaration */
+class AppSession;
+
 /* Handle the command given by the user. Return 1 if we want to quit the program, otherwise handle
  * the instruction and return 0.
  * CommandResult contains both the exit selection and the command response if any */
@@ -32,13 +35,18 @@ struct CommandResult {
 /* LiveSession holds buffer parameters, thread control variables and holds threading architecture */
 class LiveSession {
  public:
-    explicit LiveSession(const ProgramOptions& options);
+    LiveSession(AppSession& appSession,
+                ProgramOptions& options,
+                std::jthread& captureThread,
+                std::optional<RtlSdrSource>& source);
     ~LiveSession();
     void run();
     void start();
     void stop();
 
  private:
+    AppSession& m_appSession;
+
     /* Worker methods assigned to application threads */
     void captureLoop();
     void decodeLoop();
@@ -68,11 +76,12 @@ class LiveSession {
     static constexpr int inputPollTimeoutMs = 100;
 
     /* Thread and session objects*/
-    LiveUI m_ui;
-    std::jthread m_captureThread;
+    ProgramOptions& m_options;
+    std::jthread& m_captureThread;
     std::jthread m_decodeThread;
     std::jthread m_audioThread;
-    ProgramOptions m_options;
+    LiveUI m_ui;
+    std::optional<RtlSdrSource>& m_source;
 
     bool m_isStarted = false;
 
@@ -80,7 +89,6 @@ class LiveSession {
     std::optional<std::uint32_t> m_pendingFrequency;
 
     /* SDR acquisition and DSP */
-    std::optional<RtlSdrSource> m_source;
     std::unique_ptr<RadioDecoder> m_decoder;
 
     /* Audio output */

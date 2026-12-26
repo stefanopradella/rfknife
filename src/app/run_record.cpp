@@ -34,10 +34,12 @@ void runRecord(const ProgramOptions& options) {
 
     std::vector<std::uint8_t> buffer(bytesPerBlock);
 
-    std::cout << "Started recording " << options.seconds << " s @ " << options.sampleRate / 1e6
-              << " MSps, freq: " << centerFrequency / 1e6 << " MHz\n";
-    std::uint64_t bytesRecorded = 0;
+    if (options.mode != Mode::Live) {
+        std::cout << "Started recording " << options.seconds << " s @ " << options.sampleRate / 1e6
+                << " MSps, freq: " << centerFrequency / 1e6 << " MHz\n";
+    }
 
+    std::uint64_t bytesRecorded = 0;
     while (bytesRecorded < targetBytes) {
         const std::size_t bytesRead = source.read(buffer);
 
@@ -56,6 +58,8 @@ void runRecord(const ProgramOptions& options) {
         bytesRecorded += bytesToWrite;
     }
 
-    std::cout << "Recorded " << targetSamples << " IQ samples to " << options.outputFilename
-              << '\n';
+    if (options.mode != Mode::Live) {
+        std::cout   << "Recorded " << targetSamples << " IQ samples to " << options.outputFilename
+                    << '\n';
+    }
 }

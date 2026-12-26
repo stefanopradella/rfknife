@@ -47,7 +47,8 @@ void printHelp() {
                  "    rfknife play --input recording.cu8 --standard fm\n";
 }
 
-ProgramOptions parseArguments(int argc, char* argv[]) {
+
+ProgramOptions parseCLIArguments(int argc, char* argv[]) {
     if (argc < 2) {
         throw std::runtime_error("Usage: rfknife <command> [options]");
     }
@@ -71,8 +72,11 @@ ProgramOptions parseArguments(int argc, char* argv[]) {
         const std::string_view argument = argv[i++];
 
         if (i < argc && argument.starts_with("--")) {
-            const std::string_view value = argv[i];
-            applyOption(options, argument.substr(2), value);
+            NameValuePair pair;
+            pair.name = argument.substr(2);
+            pair.value = argv[i];
+
+            applyOption(options, pair);
         } else {
             throw std::runtime_error("Command parsing failed, use rfknife --help for usage");
         }
@@ -107,8 +111,11 @@ bool parseOnOff(std::string_view value) {
 }
 
 /* Validate option and update the setting */
-void applyOption(ProgramOptions& options, std::string_view name, std::string_view value) {
+void applyOption(ProgramOptions& options, NameValuePair pair) {
     /* Check if the command is registered */
+    auto name = pair.name;
+    auto value = pair.value;
+
     if (std::ranges::find(commandNames, name) == commandNames.end()) {
         throw std::runtime_error("Unknown option: " + std::string(name));
     }
