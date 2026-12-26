@@ -45,7 +45,6 @@ void AppSession::startRecording() {
     }
 
     m_workerError = nullptr;
-    m_recordingFinished.store(false);
     m_captureThread = std::jthread(&AppSession::recordLoop, this, targetSamples);
 }
 
@@ -90,9 +89,4 @@ void AppSession::recordLoop(std::uint64_t targetSamples) {
     } catch (...) {
         m_workerError = std::current_exception();
     }
-    m_recordingFinished.store(true);
-}
-
-bool AppSession::recordingFinished() const {
-    return m_recordingFinished.load();
 }

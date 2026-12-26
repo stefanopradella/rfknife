@@ -43,10 +43,10 @@ class LiveSession {
     void run();
     void start();
     void stop();
+    void setStatusMessage(std::string message);
+    void printToLive(std::string message);
 
  private:
-    AppSession& m_appSession;
-
     /* Worker methods assigned to application threads */
     void captureLoop();
     void decodeLoop();
@@ -76,11 +76,14 @@ class LiveSession {
     static constexpr int inputPollTimeoutMs = 100;
 
     /* Thread and session objects*/
+    AppSession& m_appSession;
+    LiveUI m_ui;
+    LiveDisplayData m_displayData;
     ProgramOptions& m_options;
+
     std::jthread& m_captureThread;
     std::jthread m_decodeThread;
     std::jthread m_audioThread;
-    LiveUI m_ui;
     std::optional<RtlSdrSource>& m_source;
 
     bool m_isStarted = false;

@@ -93,10 +93,10 @@ CommandResult LiveSession::dispatchCommand(const std::optional<std::string>& com
                 stop();
             } else if (action == "q" || action == "quit") {
                 return {true, std::nullopt};
-            } else if (action == "record"){
+            } else if (action == "record") {
                 stop();
-                m_appSession.startRecording();
-                m_appSession.waitForRecording();
+                m_appSession.recordBatch();
+                return {false, std::nullopt};
             }
         } else {
             if (m_isStarted && frequencyChanged) {
@@ -161,32 +161,31 @@ void LiveSession::stop() {
     }
 }
 
-/* Run live command loop */
+/* Run live command loop: handle option command line interaction */
 void LiveSession::run() {
-    LiveDisplayData displayData;
     auto nextRefresh = std::chrono::steady_clock::now();
 
     while (true) {
         const auto now = std::chrono::steady_clock::now();
 
         if (now >= nextRefresh) {
-            displayData.frequency = m_options.frequency;
-            displayData.showStats = m_options.showStats;
-            displayData.IQSampleRate = m_options.sampleRate;
-            displayData.audioSampleRate = m_isStarted ? m_audioFormat.sampleRate : 0;
+            m_displayData.frequency = m_options.frequency;
+            m_displayData.showStats = m_options.showStats;
+            m_displayData.IQSampleRate = m_options.sampleRate;
+            m_displayData.audioSampleRate = m_isStarted ? m_audioFormat.sampleRate : 0;
 
-            if (displayData.showStats) {
-                displayData.stats = m_stats.snapshot();
+            if (m_displayData.showStats) {
+                m_displayData.stats = m_stats.snapshot();
                 {
                     std::lock_guard lock(m_IQMutex);
-                    displayData.IQQueueDepth = m_IQQueue.size();
+                    m_displayData.IQQueueDepth = m_IQQueue.size();
                 }
                 {
                     std::lock_guard lock(m_audioMutex);
-                    displayData.audioQueueDepth = m_audioQueue.size();
+                    m_displayData.audioQueueDepth = m_audioQueue.size();
                 }
             }
-            m_ui.render(displayData);
+            m_ui.render(m_displayData);
 
             nextRefresh = now + std::chrono::seconds(1);
         }
@@ -197,7 +196,7 @@ void LiveSession::run() {
         }
 
         if (commandResult.response.has_value()) {
-            displayData.statusMessage = commandResult.response;
+            setStatusMessage(*commandResult.response);
 
             /* Force screen refresh instead of waiting the full refresh interval */
             nextRefresh = std::chrono::steady_clock::now();
@@ -208,4 +207,13 @@ void LiveSession::run() {
     if (m_workerError) {
         std::rethrow_exception(m_workerError);
     }
+}
+
+void LiveSession::setStatusMessage(std::string message) {
+    m_displayData.statusMessage = std::move(message);
+}
+
+void LiveSession::printToLive(std::string message) {
+    setStatusMessage(std::move(message));
+    m_ui.render(m_displayData);
 }

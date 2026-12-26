@@ -3,9 +3,9 @@
 #include "app/program_options.hpp"
 #include "sdr/rtl_sdr_source.hpp"
 
-#include <atomic>
 #include <cstdint>
 #include <exception>
+#include <functional>
 #include <optional>
 #include <string>
 #include <thread>
@@ -17,23 +17,18 @@ class AppSession {
     void print(std::string message);
 
     void recordBatch();
-    bool recordingFinished() const;
     void startRecording();
     void waitForRecording();
 
  private:
     void recordLoop(std::uint64_t targetSamples);
-
+    static void printToStdout(std::string message);
  private:
     ProgramOptions m_options;
 
     std::optional<RtlSdrSource> m_source;
 
     std::exception_ptr m_workerError = nullptr;
-
-    /* Thread control */
-    std::atomic<bool> m_stopping{false};
-    std::atomic<bool> m_recordingFinished{false};
-
     std::jthread m_captureThread;
+    std::function<void(std::string)> m_printHandler = printToStdout;
     };

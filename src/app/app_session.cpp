@@ -11,12 +11,24 @@ AppSession::AppSession(const ProgramOptions& options)
 void AppSession::runLive(bool autostart) {
     StderrRedirect redirect(m_options.logFilename);
     LiveSession liveSession(*this, m_options, m_captureThread, m_source);
-    if (autostart) {
-        liveSession.start();
+    m_printHandler = std::bind_front(&LiveSession::printToLive, &liveSession);
+    try {
+        if (autostart) {
+            liveSession.start();
+        }
+        liveSession.run();
+    } catch (...) {
+        m_printHandler = &AppSession::printToStdout;
+        throw;
     }
-    liveSession.run();
+
+    m_printHandler = &AppSession::printToStdout;
+}
+
+void AppSession::printToStdout(std::string message) {
+    std::cout << message << "\n";
 }
 
 void AppSession::print(std::string message) {
-    std::cout << message << "\n";
+    m_printHandler(std::move(message));
 }

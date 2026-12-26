@@ -56,7 +56,6 @@ add_executable(rfknife
     src/main.cpp
 	src/app/program_options.cpp
 	src/app/decoder_factory.cpp
-	src/app/run_record.cpp
 	src/app/run_play.cpp
 	src/app/live_session.cpp
 	src/app/live_session_workers.cpp

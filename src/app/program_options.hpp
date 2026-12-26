@@ -26,7 +26,7 @@ struct ProgramOptions {
 	RadioStandard standard = RadioStandard::FM;
 
     double frequency = 0.0;
-    double seconds = 0.0;
+    double seconds = 1.0;
 
 	std::uint32_t sampleRate = 240000;
 	std::uint32_t deviceIndex = 0;
