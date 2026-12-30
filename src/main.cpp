@@ -23,7 +23,7 @@ int main(int argc, char* argv[]) {
             break;
         }
         case Mode::Play:
-            runPlay(options);
+            session.playBatch();
             break;
         case Mode::Record:
             session.recordBatch();

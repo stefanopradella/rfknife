@@ -10,11 +10,11 @@ AppSession::AppSession(const ProgramOptions& options)
 
 void AppSession::runLive(bool autostart) {
     StderrRedirect redirect(m_options.logFilename);
-    LiveSession liveSession(*this, m_options, m_captureThread, m_source);
+    LiveSession liveSession(*this, m_options);
     m_printHandler = std::bind_front(&LiveSession::printToLive, &liveSession);
     try {
         if (autostart) {
-            liveSession.start();
+            startLive();
         }
         liveSession.run();
     } catch (...) {
@@ -31,4 +31,38 @@ void AppSession::printToStdout(std::string message) {
 
 void AppSession::print(std::string message) {
     m_printHandler(std::move(message));
+}
+
+bool AppSession::liveStarted() const {
+    return m_isStarted;
+}
+
+void AppSession::requestRetune(std::uint32_t frequency) {
+    std::lock_guard lock(m_IQMutex);
+    m_pendingFrequency = frequency;
+}
+
+void AppSession::updateLiveDisplay(LiveDisplayData& display) {
+    display.audioSampleRate = m_isStarted ? m_audioFormat.sampleRate : 0;
+    if (display.showStats) {
+        display.stats = m_stats.snapshot();
+        {
+            std::lock_guard lock(m_IQMutex);
+            display.IQQueueDepth = m_IQQueue.size();
+        }
+        {
+            std::lock_guard lock(m_audioMutex);
+            display.audioQueueDepth = m_audioQueue.size();
+        }
+    }
+}
+
+/* Check if any worker has errored, clean the saved errror and rethrow.
+This method is also used as a cleanup routine before starting new operation. */
+void AppSession::rethrowWorkerError() {
+    if (m_workerError) {
+        const auto error = m_workerError;
+        m_workerError = nullptr;
+        std::rethrow_exception(error);
+    }
 }

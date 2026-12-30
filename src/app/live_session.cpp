@@ -1,44 +1,37 @@
 #include "app/live_session.hpp"
 #include "app/app_session.hpp"
 
-#include "app/decoder_factory.hpp"
-
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
 #include <exception>
-#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <utility>
 
 /* List of action commands accepted in live mode. See usage in dispatchCommand */
 namespace {
-constexpr std::array<std::string_view, 5> actionCommands {
+constexpr std::array<std::string_view, 7> actionCommands {
     "start",
     "stop",
     "record",
     "quit",
     "q",
+    "clear",
+    "play",
 };
 }
 
 /* LiveSession implementation*/
-LiveSession::LiveSession(AppSession& appSession,
-                         ProgramOptions& options,
-                         std::jthread& captureThread,
-                         std::optional<RtlSdrSource>& source)
+LiveSession::LiveSession(AppSession& appSession, ProgramOptions& options)
     : m_appSession(appSession),
-      m_options(options),
-      m_captureThread(captureThread),
-      m_source(source) {}
+      m_options(options) {}
 
 LiveSession::~LiveSession() {
-    stop();
+    m_appSession.stopLive();
 }
 
 /* Process a LiveSession command. The return contains both a flag to signal if the program shall be
@@ -85,80 +78,37 @@ CommandResult LiveSession::dispatchCommand(const std::optional<std::string>& com
         /* Apply the action command */
         if (action) {
             if (action == "start") {
-                if (m_isStarted) {
+                if (m_appSession.liveStarted()) {
                     return {false, "Receiver already started, type stop before starting again"};
                 }
-                start();
+                m_appSession.startLive();
             } else if (action == "stop") {
-                stop();
+                m_appSession.stopLive();
+                m_appSession.rethrowWorkerError();
+            } else if (action == "clear") {
+                return {false, ""};
             } else if (action == "q" || action == "quit") {
                 return {true, std::nullopt};
             } else if (action == "record") {
-                stop();
+                m_appSession.stopLive();
+                m_appSession.rethrowWorkerError();
                 m_appSession.recordBatch();
+                return {false, std::nullopt};
+            } else if (action == "play") {
+                m_appSession.stopLive();
+                m_appSession.rethrowWorkerError();
+                m_appSession.playBatch();
                 return {false, std::nullopt};
             }
         } else {
-            if (m_isStarted && frequencyChanged) {
-                std::lock_guard lock(m_IQMutex);
-                m_pendingFrequency = static_cast<std::uint32_t>(m_options.frequency);
+            if (m_appSession.liveStarted() && frequencyChanged) {
+                m_appSession.requestRetune(static_cast<std::uint32_t>(m_options.frequency));
             }
         }
     } catch (const std::exception& error) {
         return {false, error.what()};
     }
     return {false, ""};
-}
-
-/* Start the SDR device and audio thread */
-void LiveSession::start() {
-    try {
-        m_isStarted = true;
-
-        /* Initialize live session objects */
-        m_decoder = createDecoder(m_options);
-        m_audioFormat = m_decoder->audioFormat();
-
-        m_source.emplace(m_options.sampleRate, static_cast<std::uint32_t>(m_options.frequency),
-                         m_options.deviceIndex);
-        m_audioOutput.emplace(m_audioFormat.sampleRate, m_audioFormat.channels);
-
-        /* Start the threads */
-        m_stopping = false;
-        m_decodeThread = std::jthread(&LiveSession::decodeLoop, this);
-        m_audioThread = std::jthread(&LiveSession::audioLoop, this);
-        m_captureThread = std::jthread(&LiveSession::captureLoop, this);
-    } catch (...) {
-        stop();
-        throw;
-    }
-}
-
-/* Notify thread stop, wait for join and reset queue and device members */
-void LiveSession::stop() {
-
-    if (m_isStarted) {
-        requestStop();
-
-        if (m_captureThread.joinable()) {
-            m_captureThread.join();
-        }
-        if (m_decodeThread.joinable()) {
-            m_decodeThread.join();
-        }
-        if (m_audioThread.joinable()) {
-            m_audioThread.join();
-        }
-
-        m_IQQueue.clear();
-        m_audioQueue.clear();
-        m_pendingFrequency.reset();
-        m_audioOutput.reset();
-        m_source.reset();
-        m_decoder.reset();
-
-        m_isStarted = false;
-    }
 }
 
 /* Run live command loop: handle option command line interaction */
@@ -172,19 +122,7 @@ void LiveSession::run() {
             m_displayData.frequency = m_options.frequency;
             m_displayData.showStats = m_options.showStats;
             m_displayData.IQSampleRate = m_options.sampleRate;
-            m_displayData.audioSampleRate = m_isStarted ? m_audioFormat.sampleRate : 0;
-
-            if (m_displayData.showStats) {
-                m_displayData.stats = m_stats.snapshot();
-                {
-                    std::lock_guard lock(m_IQMutex);
-                    m_displayData.IQQueueDepth = m_IQQueue.size();
-                }
-                {
-                    std::lock_guard lock(m_audioMutex);
-                    m_displayData.audioQueueDepth = m_audioQueue.size();
-                }
-            }
+            m_appSession.updateLiveDisplay(m_displayData);
             m_ui.render(m_displayData);
 
             nextRefresh = now + std::chrono::seconds(1);
@@ -203,10 +141,8 @@ void LiveSession::run() {
         }
     }
 
-    stop();
-    if (m_workerError) {
-        std::rethrow_exception(m_workerError);
-    }
+    m_appSession.stopLive();
+    m_appSession.rethrowWorkerError();
 }
 
 void LiveSession::setStatusMessage(std::string message) {

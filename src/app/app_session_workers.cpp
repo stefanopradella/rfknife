@@ -1,9 +1,14 @@
-#include "app/live_session.hpp"
+#include "app/app_session.hpp"
 
+#include "app/decoder_factory.hpp"
+
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <iostream>
+#include <cmath>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -11,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-void LiveSession::captureLoop() {
+void AppSession::captureLoop() {
     try {
         while (!m_stopping.load()) {
             /* Read pending requests and set internal varible if change has been requested */
@@ -49,7 +54,7 @@ void LiveSession::captureLoop() {
     }
 }
 
-void LiveSession::decodeLoop() {
+void AppSession::decodeLoop() {
     while (true) {
         std::vector<std::uint8_t> IQBlock;
 
@@ -62,6 +67,13 @@ void LiveSession::decodeLoop() {
                 throw std::runtime_error("Audio playback stopped");
             }
 
+            /* If we got here without errors, it means that queue is just empty because the producer
+             * has finished the data. Terminate operation and stop gracefully */
+            {
+                std::lock_guard lock(m_audioMutex);
+                m_decodeFinished = true;
+            }
+            m_audioReady.notify_one();
             return;
         }
 
@@ -74,7 +86,7 @@ void LiveSession::decodeLoop() {
 }
 
 /* Read audio samples from the audio queue and pass them to the audio output */
-void LiveSession::audioLoop() {
+void AppSession::audioLoop() {
     bool started = false;
 
     try {
@@ -86,11 +98,11 @@ void LiveSession::audioLoop() {
 
                 const std::size_t requiredBlocks = started ? 1 : initialAudioBlocks;
 
-                while (!m_stopping.load() && m_audioQueue.size() < requiredBlocks) {
+                while (!m_stopping.load() && !m_decodeFinished && m_audioQueue.size() < requiredBlocks) {
                     m_audioReady.wait(lock);
                 }
 
-                if (m_stopping.load()) {
+                if (m_stopping.load() || m_audioQueue.empty()) {
                     return;
                 }
 
@@ -100,6 +112,8 @@ void LiveSession::audioLoop() {
                 m_audioQueue.pop_front();
             }
 
+            m_audioSpaceAvailable.notify_one();
+
             m_audioOutput->write(audio);
         }
     } catch (const std::exception& error) {
@@ -108,7 +122,7 @@ void LiveSession::audioLoop() {
 }
 
 /* Read IQ block to the buffer and update the stats object with read time */
-std::size_t LiveSession::readIQBlock(std::span<std::uint8_t> buffer) {
+std::size_t AppSession::readIQBlock(std::span<std::uint8_t> buffer) {
     const auto start = std::chrono::steady_clock::now();
 
     const std::size_t bytesRead = m_source->read(buffer);
@@ -125,7 +139,7 @@ std::size_t LiveSession::readIQBlock(std::span<std::uint8_t> buffer) {
 }
 
 /* Process IQ block and update stats */
-std::vector<float> LiveSession::decodeIQBlock(std::span<const std::uint8_t> buffer) {
+std::vector<float> AppSession::decodeIQBlock(std::span<const std::uint8_t> buffer) {
     const auto start = std::chrono::steady_clock::now();
 
     auto audio = m_decoder->process(buffer);
@@ -140,18 +154,19 @@ std::vector<float> LiveSession::decodeIQBlock(std::span<const std::uint8_t> buff
 }
 
 /* Push IQ samples block to queue */
-void LiveSession::enqueueIQBlock(std::vector<std::uint8_t> IQBlock) {
+void AppSession::enqueueIQBlock(std::vector<std::uint8_t> IQBlock) {
     std::size_t queueDepth;
 
     {
-        std::lock_guard lock(m_IQMutex);
+        std::unique_lock lock(m_IQMutex);
+
+        /* Handle the case where IQ queue is full and wait for a slot to free */
+        while(!m_stopping.load() && m_IQQueue.size() == maxIQBlocks) {
+            m_IQSpaceAvailable.wait(lock);
+        }
 
         if (m_stopping.load()) {
             return;
-        }
-
-        if (m_IQQueue.size() >= maxIQBlocks) {
-            throw std::runtime_error("IQ queue full: decoder cannot keep up");
         }
 
         m_IQQueue.push_back(std::move(IQBlock));
@@ -162,34 +177,41 @@ void LiveSession::enqueueIQBlock(std::vector<std::uint8_t> IQBlock) {
     m_IQReady.notify_one();
 }
 
-bool LiveSession::dequeueIQBlock(std::vector<std::uint8_t>& IQBlock) {
+bool AppSession::dequeueIQBlock(std::vector<std::uint8_t>& IQBlock) {
     std::unique_lock lock(m_IQMutex);
 
-    while (m_IQQueue.empty() && !m_stopping.load()) {
+    while (m_IQQueue.empty() && !m_stopping.load() && !m_inputFinished) {
         m_IQReady.wait(lock);
     }
 
-    if (m_stopping.load()) {
+    if (m_stopping.load() || m_IQQueue.empty()) {
         return false;
     }
 
     IQBlock = std::move(m_IQQueue.front());
     m_IQQueue.pop_front();
 
+    /* Notify waiting threads that a slot has become free */
+    lock.unlock();
+    m_IQSpaceAvailable.notify_one();
+
     return true;
 }
 
 /* Push audio block to queue and update statistics */
-void LiveSession::enqueueAudioBlock(std::vector<float> audio) {
+void AppSession::enqueueAudioBlock(std::vector<float> audio) {
     bool droppedBlock = false;
     std::size_t queueDepth;
 
     {
-        std::lock_guard lock(m_audioMutex);
+        std::unique_lock lock(m_audioMutex);
 
-        if (m_audioQueue.size() >= maxAudioBlocks) {
-            m_audioQueue.pop_front();
-            droppedBlock = true;
+        if (!m_stopping.load() && m_audioQueue.size() >= maxAudioBlocks) {
+            m_audioSpaceAvailable.wait(lock);
+        }
+
+        if (m_stopping.load()) {
+            return;
         }
 
         m_audioQueue.push_back(std::move(audio));
@@ -202,7 +224,7 @@ void LiveSession::enqueueAudioBlock(std::vector<float> audio) {
 }
 
 /* Notify the stop event to everyone. This is called both on demanded stop and on exception */
-void LiveSession::requestStop() {
+void AppSession::requestStop() {
     {
         std::scoped_lock lock(m_IQMutex, m_audioMutex);
         m_stopping = true;
@@ -210,9 +232,13 @@ void LiveSession::requestStop() {
 
     m_IQReady.notify_all();
     m_audioReady.notify_all();
+
+    /* Notify to the threads that are waiting for space to free, so they can exit */
+    m_IQSpaceAvailable.notify_all();
+    m_audioSpaceAvailable.notify_all();
 }
 
-void LiveSession::reportWorkerFailure() {
+void AppSession::reportWorkerFailure() {
     {
         std::lock_guard lock(m_errorMutex);
 
@@ -222,4 +248,57 @@ void LiveSession::reportWorkerFailure() {
     }
 
     requestStop();
+}
+
+/* Start the SDR device and audio thread */
+void AppSession::startLive() {
+    try {
+        m_isStarted = true;
+
+        m_inputFinished = false;
+        m_decodeFinished = false;
+        
+        /* Initialize live session objects */
+        m_decoder = createDecoder(m_options);
+        m_audioFormat = m_decoder->audioFormat();
+
+        m_source.emplace(m_options.sampleRate, static_cast<std::uint32_t>(m_options.frequency),
+                         m_options.deviceIndex);
+        m_audioOutput.emplace(m_audioFormat.sampleRate, m_audioFormat.channels);
+
+        /* Start the threads */
+        m_stopping = false;
+        m_decodeThread = std::jthread(&AppSession::decodeLoop, this);
+        m_audioThread = std::jthread(&AppSession::audioLoop, this);
+        m_captureThread = std::jthread(&AppSession::captureLoop, this);
+    } catch (...) {
+        stopLive();
+        throw;
+    }
+}
+
+/* Notify thread stop, wait for join and reset queue and device members */
+void AppSession::stopLive() {
+    if (m_isStarted) {
+        requestStop();
+
+        if (m_captureThread.joinable()) {
+            m_captureThread.join();
+        }
+        if (m_decodeThread.joinable()) {
+            m_decodeThread.join();
+        }
+        if (m_audioThread.joinable()) {
+            m_audioThread.join();
+        }
+
+        m_IQQueue.clear();
+        m_audioQueue.clear();
+        m_pendingFrequency.reset();
+        m_audioOutput.reset();
+        m_source.reset();
+        m_decoder.reset();
+
+        m_isStarted = false;
+    }
 }

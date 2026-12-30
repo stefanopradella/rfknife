@@ -52,11 +52,10 @@ void AppSession::waitForRecording() {
     m_captureThread.join();
     m_source.reset();
 
-    if (m_workerError) {
-        std::rethrow_exception(m_workerError);
-    }
+    rethrowWorkerError();
 }
 
+/* Worker code: read files from source and dump to file sink */
 void AppSession::recordLoop(std::uint64_t targetSamples) {
     constexpr std::size_t bytesPerSample = 2;
     constexpr std::size_t samplesPerBlock = 16384;
