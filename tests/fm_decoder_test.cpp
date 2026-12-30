@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iostream>
 #include <numbers>
 #include <span>
 #include <vector>
@@ -20,7 +21,7 @@ int main() {
     constexpr double frequencyDeviation = 25e3;
     constexpr std::size_t bytesPerBlock = 2 * 16384;
 
-    std::vector<std::uint8_t> cu8(2 * sampleRate);
+    std::vector<std::uint8_t> cu8(2 * sampleRate * toneDuration);
 
     for (std::size_t i = 0; i < (sampleRate*toneDuration); ++i) {
         const double time = static_cast<double>(i) / sampleRate;
@@ -40,10 +41,40 @@ int main() {
     const std::span<const std::uint8_t> iqBytes{cu8};
     std::size_t audioSamples = 0;
 
+    double demodEnergy = 0;
+    double correlationSumReal = 0;
+    double correlationSumImag = 0;
+    
+    
+    std::size_t sampleCounter = 0;
     for (std::size_t offset = 0; offset < iqBytes.size(); offset += bytesPerBlock) {
+
         const auto count = std::min(bytesPerBlock, iqBytes.size() - offset);
-        audioSamples += decoder.process(iqBytes.subspan(offset, count)).size();
+        const auto demodSamples = decoder.process(iqBytes.subspan(offset, count));
+        audioSamples += demodSamples.size();
+        
+        for (std::size_t sampleIndex = 0; sampleIndex < demodSamples.size(); sampleIndex++) {
+            const double time = static_cast<double>(sampleCounter) / refAudioSampleRate;
+            const double phase = 2.0 * std::numbers::pi * toneFrequency * time;
+            auto sample = demodSamples[sampleIndex];
+            
+            demodEnergy += sample*sample;
+            correlationSumReal += demodSamples[sampleIndex] * std::cos(phase);
+            correlationSumImag += demodSamples[sampleIndex] * std::sin(phase);
+            sampleCounter++; 
+        }
     }
 
     assert(audioSamples == refAudioNumSamples);
+    
+    auto demodPower = demodEnergy / audioSamples;
+    auto correlationReal = correlationSumReal / audioSamples;
+    auto correlationImag = correlationSumImag / audioSamples;
+
+    const double correlation = 2.0 * ((correlationReal*correlationReal) + (correlationImag*correlationImag))/demodPower;
+
+    std::cout << "Power: " << demodPower << "\n";
+    std::cout << "Correlation: " << correlation << "\n";
+    
+    assert(correlation > 0.9);
 }
