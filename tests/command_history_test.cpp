@@ -1,9 +1,9 @@
 #include "app/command_history.hpp"
 
+// Keep test assertions enabled in Release builds.
+#undef NDEBUG
 #include <cassert>
 
-// Build from the repository root and run the resulting executable.
-// c++ -std=c++20 -Isrc src/app/command_history.cpp tests/command_history_test.cpp -o /tmp/history-test
 int main() {
     CommandHistory history;
     assert(history.atPrompt());

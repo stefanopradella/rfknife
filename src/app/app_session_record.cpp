@@ -44,8 +44,13 @@ void AppSession::startRecording() {
             m_options.deviceIndex);
     }
 
-    m_workerError = nullptr;
-    m_captureThread = std::jthread(&AppSession::recordLoop, this, targetSamples);
+    try {
+        m_workerError = nullptr;
+        m_captureThread = std::jthread(&AppSession::recordLoop, this, targetSamples);
+    } catch (...) {
+        m_source.reset();
+        throw;
+    }
 }
 
 void AppSession::waitForRecording() {

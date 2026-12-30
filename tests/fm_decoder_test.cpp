@@ -1,6 +1,9 @@
 #include "fmdemod/fm_decoder.hpp"
 
 #include <algorithm>
+
+// Keep test assertions enabled in Release builds.
+#undef NDEBUG
 #include <cassert>
 #include <cmath>
 #include <cstddef>

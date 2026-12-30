@@ -102,4 +102,11 @@ if(BUILD_TESTING)
     target_include_directories(fm_decoder_test PRIVATE include)
     target_link_libraries(fm_decoder_test PRIVATE fmdemod)
     add_test(NAME fm_decoder COMMAND fm_decoder_test)
+
+    add_executable(command_history_test
+        tests/command_history_test.cpp
+        src/app/command_history.cpp
+    )
+    target_include_directories(command_history_test PRIVATE src)
+    add_test(NAME command_history COMMAND command_history_test)
 endif()

@@ -26,27 +26,49 @@ void AppSession::startPlay() {
         throw std::runtime_error("input not set, required for play mode");
     }
 
-    m_fileSource.emplace(m_options.inputFilename);
-    m_decoder = createDecoder(m_options);
+    try {
+        m_fileSource.emplace(m_options.inputFilename);
+        m_decoder = createDecoder(m_options);
 
-    m_audioFormat = m_decoder->audioFormat();
-    m_audioOutput.emplace(m_audioFormat.sampleRate, m_audioFormat.channels);
+        m_audioFormat = m_decoder->audioFormat();
+        m_audioOutput.emplace(m_audioFormat.sampleRate, m_audioFormat.channels);
 
-    m_workerError = nullptr;
-    m_inputFinished = false;
-    m_decodeFinished = false;
-    m_stopping = false;
+        m_workerError = nullptr;
+        m_inputFinished = false;
+        m_decodeFinished = false;
+        m_stopping = false;
 
-    m_captureThread = std::jthread(&AppSession::fileIQProducerLoop, this);
-    m_decodeThread = std::jthread(&AppSession::decodeLoop, this);
-    m_audioThread = std::jthread(&AppSession::audioLoop, this);
+        m_captureThread = std::jthread(&AppSession::fileIQProducerLoop, this);
+        m_decodeThread = std::jthread(&AppSession::decodeLoop, this);
+        m_audioThread = std::jthread(&AppSession::audioLoop, this);
+    } catch (...) {
+        /* Catch errors that may happen during thread creation */
+        requestStop();
+        cleanupPlay();
+        m_workerError = nullptr;
+        throw;
+    }
 }
 
 void AppSession::waitForPlay() {
+    cleanupPlay();    
+    rethrowWorkerError();
+}
+
+void AppSession::cleanupPlay() {
+    
     /* Mind that join order matters */
-    m_captureThread.join();
-    m_decodeThread.join();
-    m_audioThread.join();
+    if (m_captureThread.joinable()) {
+        m_captureThread.join();
+    }
+
+    if (m_decodeThread.joinable()) {
+        m_decodeThread.join();
+    }
+
+    if (m_audioThread.joinable()) {
+        m_audioThread.join();
+    }
 
     m_audioOutput.reset();
     m_decoder.reset();
@@ -56,8 +78,6 @@ void AppSession::waitForPlay() {
     Then handle and cleanup eventual worker errors. */
     m_IQQueue.clear();
     m_audioQueue.clear();
-
-    rethrowWorkerError();
 }
 
 /* Worker code: read samples from file and push to IQ queue */

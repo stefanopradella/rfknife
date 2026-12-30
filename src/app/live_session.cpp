@@ -125,7 +125,21 @@ void LiveSession::run() {
 
     while (true) {
         const auto now = std::chrono::steady_clock::now();
+        
+        /* Check if we have any error to show, if so update the status bar */
+        if (m_appSession.liveStarted() && m_appSession.hasWorkerError()) {
+            m_appSession.stopLive();
 
+            try {
+                m_appSession.rethrowWorkerError();
+            } catch (const std::exception& error) {
+                setStatusMessage(error.what());
+            }
+
+            nextRefresh = now;
+        }
+        
+        /* Update main UI */        
         if (now >= nextRefresh) {
             m_displayData.frequency = m_options.frequency;
             m_displayData.showStats = m_options.showStats;
@@ -133,7 +147,7 @@ void LiveSession::run() {
             m_appSession.updateLiveDisplay(m_displayData);
             m_ui.render(m_displayData);
 
-            nextRefresh = now + std::chrono::seconds(1);
+            nextRefresh = now + std::chrono::milliseconds(100);
         }
 
         const auto commandResult = dispatchCommand(m_ui.readCommand());

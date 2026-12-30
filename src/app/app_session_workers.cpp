@@ -55,33 +55,37 @@ void AppSession::captureLoop() {
 }
 
 void AppSession::decodeLoop() {
-    while (true) {
-        std::vector<std::uint8_t> IQBlock;
+    try {
+        while (true) {
+            std::vector<std::uint8_t> IQBlock;
 
-        if (!dequeueIQBlock(IQBlock)) {
-            if (m_captureFailed.load()) {
-                throw std::runtime_error("SDR acquisition failed");
+            if (!dequeueIQBlock(IQBlock)) {
+                if (m_captureFailed.load()) {
+                    throw std::runtime_error("SDR acquisition failed");
+                }
+
+                if (m_audioFailed.load()) {
+                    throw std::runtime_error("Audio playback stopped");
+                }
+
+                /* If we got here without errors, it means that queue is just empty because the producer
+                * has finished the data. Terminate operation and stop gracefully */
+                {
+                    std::lock_guard lock(m_audioMutex);
+                    m_decodeFinished = true;
+                }
+                m_audioReady.notify_one();
+                return;
             }
 
-            if (m_audioFailed.load()) {
-                throw std::runtime_error("Audio playback stopped");
-            }
+            auto audio = decodeIQBlock(IQBlock);
 
-            /* If we got here without errors, it means that queue is just empty because the producer
-             * has finished the data. Terminate operation and stop gracefully */
-            {
-                std::lock_guard lock(m_audioMutex);
-                m_decodeFinished = true;
+            if (!audio.empty()) {
+                enqueueAudioBlock(std::move(audio));
             }
-            m_audioReady.notify_one();
-            return;
         }
-
-        auto audio = decodeIQBlock(IQBlock);
-
-        if (!audio.empty()) {
-            enqueueAudioBlock(std::move(audio));
-        }
+    } catch (...) {
+        reportWorkerFailure();
     }
 }
 

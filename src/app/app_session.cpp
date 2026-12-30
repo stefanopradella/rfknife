@@ -57,7 +57,13 @@ void AppSession::updateLiveDisplay(LiveDisplayData& display) {
     }
 }
 
-/* Check if any worker has errored, clean the saved errror and rethrow.
+/* Lock the mutex and check if a worker error has been thrown */
+bool AppSession::hasWorkerError() {
+    std::lock_guard lock(m_errorMutex);
+    return static_cast<bool> (m_workerError);
+}
+
+/* If any worker has errored, clean the saved error and rethrow.
 This method is also used as a cleanup routine before starting new operation. */
 void AppSession::rethrowWorkerError() {
     if (m_workerError) {
@@ -66,7 +72,6 @@ void AppSession::rethrowWorkerError() {
         std::rethrow_exception(error);
     }
 }
-
 
 void AppSession::resetliveStats() {
     m_stats.reset();

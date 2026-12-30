@@ -34,6 +34,7 @@ class AppSession {
     void requestRetune(std::uint32_t frequency);
     void updateLiveDisplay(LiveDisplayData& display);
     void rethrowWorkerError();
+    bool hasWorkerError();
     void print(std::string message);
     void resetliveStats();
 
@@ -47,6 +48,7 @@ class AppSession {
     void startPlay();
     void waitForPlay();
     void fileIQProducerLoop();
+    void cleanupPlay();
 
  private:
     void recordLoop(std::uint64_t targetSamples);
