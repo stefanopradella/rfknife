@@ -58,3 +58,17 @@ LiveStatsSnapshot LiveStats::snapshot() const {
         .maxAudioQueueDepth = m_maxAudioQueueDepth
     };
 }
+
+void LiveStats::reset(){
+    std::lock_guard lock(m_mutex);
+
+    m_readSeconds = 0;
+    m_decodeSeconds = 0;
+    m_readBlocks = 0;
+    m_decodedBlocks = 0;
+    m_producedAudioFrames = 0;
+    m_droppedAudioBlocks = 0;
+    m_audioUnderflows = 0;
+    m_maxIQQueueDepth = 0;
+    m_maxAudioQueueDepth = 0;
+}

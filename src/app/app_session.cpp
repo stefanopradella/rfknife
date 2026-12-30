@@ -66,3 +66,8 @@ void AppSession::rethrowWorkerError() {
         std::rethrow_exception(error);
     }
 }
+
+
+void AppSession::resetliveStats() {
+    m_stats.reset();
+}

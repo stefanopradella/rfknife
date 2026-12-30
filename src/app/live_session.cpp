@@ -73,6 +73,11 @@ CommandResult LiveSession::dispatchCommand(const std::optional<std::string>& com
 
         /* Compare updated options and set flags: Then update member with new options */
         const bool frequencyChanged = updated.frequency != m_options.frequency;
+        
+        /* Handle stats reset via options, this should be made in a proper way */
+        const bool resetStats = updated.resetStats != m_options.resetStats;
+        updated.resetStats = false;
+        
         m_options = std::move(updated);
 
         /* Apply the action command */
@@ -103,6 +108,9 @@ CommandResult LiveSession::dispatchCommand(const std::optional<std::string>& com
         } else {
             if (m_appSession.liveStarted() && frequencyChanged) {
                 m_appSession.requestRetune(static_cast<std::uint32_t>(m_options.frequency));
+            }
+            if (resetStats){
+                m_appSession.resetliveStats();
             }
         }
     } catch (const std::exception& error) {

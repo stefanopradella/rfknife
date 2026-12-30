@@ -136,7 +136,11 @@ void applyOption(ProgramOptions& options, NameValuePair pair) {
     } else if (name == "input") {
         options.inputFilename = value;
     } else if (name == "stats") {
-        options.showStats = parseOnOff(value);
+        if (value == "reset") {
+            options.resetStats = true;
+        } else {
+            options.showStats = parseOnOff(value);
+        }
     } else if (name == "output") {
         options.outputFilename = value;
     } else if (name == "logfile") {

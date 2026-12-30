@@ -35,6 +35,7 @@ class AppSession {
     void updateLiveDisplay(LiveDisplayData& display);
     void rethrowWorkerError();
     void print(std::string message);
+    void resetliveStats();
 
     /* Recording methods, in app_session_record */
     void recordBatch();

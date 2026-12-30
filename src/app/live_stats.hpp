@@ -34,7 +34,8 @@ class LiveStats {
     void recordAudioUnderflowCount(std::size_t count);
 
     LiveStatsSnapshot snapshot() const;
- 
+    void reset();
+
  private:
     mutable std::mutex m_mutex;
     

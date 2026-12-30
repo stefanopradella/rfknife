@@ -34,7 +34,8 @@ struct ProgramOptions {
     std::string inputFilename;
     std::string outputFilename;
 
-    bool showStats = 0;
+    bool showStats = false;
+    bool resetStats = false;
     std::optional<std::string> logFilename;
 };
 
