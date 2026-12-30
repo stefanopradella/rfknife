@@ -1,6 +1,7 @@
 /build/
 /.vscode/
 /CMakeFiles/
+/tmp/
 
 CMakeCache.txt
 cmake_install.cmake
