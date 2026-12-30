@@ -93,3 +93,13 @@ target_include_directories(rfknife PRIVATE
 target_link_libraries(rfknife PRIVATE
     ${CURSES_LIBRARIES}
 )
+# === Tests ===
+
+include(CTest)
+
+if(BUILD_TESTING)
+    add_executable(fm_decoder_test tests/fm_decoder_test.cpp)
+    target_include_directories(fm_decoder_test PRIVATE include)
+    target_link_libraries(fm_decoder_test PRIVATE fmdemod)
+    add_test(NAME fm_decoder COMMAND fm_decoder_test)
+endif()
