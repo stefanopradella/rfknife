@@ -1,8 +1,9 @@
 # rfknife
 
-rfknife is a C++20 software-defined radio receiver for broadcast FM. It can
-receive audio live from an RTL-SDR dongle, record raw IQ samples, and demodulate
-recordings for playback.
+rfknife is a C++20 SDR receiver for broadcast FM. It can receive live audio 
+from an RTL-SDR dongle, record raw IQ samples, and demodulate recordings for playback.
+
+![rfknife receiving FM with live pipeline statistics](docs/images/live-reception.png)
 
 ## Build
 
@@ -32,20 +33,54 @@ local FM station in Hz.
 ./build/rfknife live --frequency 100e6
 ```
 
-At the receiver prompt, type `frequency 101.5e6` and press Enter to retune. Use
-`stats on` to show performance statistics, `stop` to stop reception, and `quit`
-to exit. Running `./build/rfknife` without arguments opens the same prompt. Set
-the frequency there and enter `start` when ready.
+At the receiver prompt, type `frequency 101.5e6` and press Enter to retune. 
+Use `stats on` to show performance statistics, `stop` to stop reception, and `quit` to exit. 
+Running `./build/rfknife` without arguments opens the same prompt. Set the frequency there and enter `start` when ready.
 
 ### Record and replay IQ
 
-Record 10 seconds of raw IQ at 100 MHz. CU8 stores interleaved unsigned 8-bit
-I and Q values. FM playback requires a recording captured at 240 kS/s.
+From live mode, type `record seconds 10 output station.cu8` to record 10 seconds of received IQ data to the file.
+Recording in live mode stops live reception. To resume, enter `start`.
+Type `play input station.cu8` to read and demodulate data from the same file. Playback currently expects interleaved 8-bit unsigned I-Q data (CU8) sampled at 240 kS/s.
 
-```sh
-./build/rfknife record --frequency 100e6 --sampleRate 240000 --seconds 10 --output station.cu8
-./build/rfknife play --input station.cu8
+### Command syntax
+
+When called from CLI, rfknife follows the syntax `rfknife [<command> [--<option> <value>] ...]`.
+Available modes are `live`, `record` and `play`.
+Record and play modes perform batch recording/playback and then terminate.
+Live mode starts the receiver with terminal UI for interactive usage.
+
+#### Live mode commands
+In live mode, commands can be supplied in the form `[<action>] [<option> <value>]...`.
+If action is present, name-value options are applied before executing the command.
+Some examples are:
+```
+start
+stats on
+frequency 101.5e6
+record seconds 10 output station.cu8
+play input station.cu8
+start
 ```
 
-Playback sends the demodulated audio to the default audio output. Run
-`./build/rfknife --help` for the command reference.
+### How it works
+
+`RTL-SDR or CU8 file → IQ queue → FM decoder → audio queue → PortAudio`
+
+The core of the program is composed of three workers:
+- Source worker: reads samples from either RTL-SDR or file input
+- Decode worker: performs demodulation from 240 kS/s IQ data to 48 kHz mono audio
+- Audio worker: sends audio samples to PortAudio
+
+Live reception and file playback share the same decode and audio workers.
+
+### Tests
+
+Build the program with CMake and run the tests with ctest:
+```
+cmake -S . -B build
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+Currently implemented tests are reception of a modulated tone and command line history navigation.

@@ -2,6 +2,7 @@
 /.vscode/
 /CMakeFiles/
 /tmp/
+/.obsidian/
 
 CMakeCache.txt
 cmake_install.cmake
